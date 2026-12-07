@@ -27,6 +27,13 @@
   const getCart = () => read('cart', []).filter(line => lookup(line.productId));
   const getWishlist = () => read('wishlist', []).filter(lookup);
   const profile = () => read('profile', null);
+  // V4: signal before mutation; commit the rotation marker before reloading.
+  const identityChanging = () => document.dispatchEvent(new Event('urbancart:identity-changing'));
+  const finishIdentityChange = rotate => {
+    if (rotate) localStorage.setItem('urbancart.sf.boundary.v4', crypto.randomUUID());
+    document.dispatchEvent(new Event('urbancart:identity-changed'));
+    location.reload();
+  };
   const icons = {
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
     bag: '<path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/>',
@@ -387,10 +394,10 @@
       case 'login-mode': loginPage(target.dataset.mode); document.querySelector('#customer-name').focus(); break;
       case 'logout':
         track('Customer Logout');
+        identityChanging();
         localStorage.removeItem('urbancart.profile');
-        loginPage();
-        notify('Logged out');
-        break;
+        finishIdentityChange(true);
+        return;
     }
     refreshState();
   });
@@ -458,9 +465,12 @@
         const known = identities.find(identity => identity.email === email);
         const customer = { name, email, id: known?.id || 'CUST-' + crypto.randomUUID() };
         if (!known) save('identities', [...identities, { email, id: customer.id }]);
+        const previous = profile();
+        identityChanging();
         save('profile', customer);
         track(form.dataset.mode === 'register' ? 'Customer Registration' : 'Customer Login');
-        loginPage(); notify('Demo account active'); break;
+        finishIdentityChange(Boolean(previous?.id && previous.id !== customer.id));
+        return;
       }
       case 'checkout-form': {
         const lines = getCart();
